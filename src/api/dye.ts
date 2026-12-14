@@ -112,6 +112,10 @@ export interface DyeDeviceItem {
   count?: number;
   /** 整行标红标记 */
   mark?: boolean;
+  /** 是否处于 OTA 整机锁定中（仅四代机有值） */
+  otaLocked?: boolean;
+  /** OTA 锁定状态说明（待推送/升级中） */
+  otaLockDesc?: string;
 }
 
 /** 列表/导出共用查询条件（DyeDeviceItemQueryDTO 的前端可用子集） */

@@ -219,7 +219,7 @@ export function PcOtaRecordPage() {
         <Table<OtaRecordItem>
           data-testid="otaRecord.table"
           size="small"
-          rowKey={(r) => String(r.id ?? r.taskId)}
+          rowKey={(r) => String(r.id ?? r.taskId ?? `queued-${r.batchId ?? ''}-${r.deviceCode ?? ''}`)}
           loading={loading}
           columns={columns}
           dataSource={rows}

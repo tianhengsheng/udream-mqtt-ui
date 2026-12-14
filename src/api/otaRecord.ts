@@ -31,6 +31,7 @@ export const OTA_STATUS_OPTIONS = [
   { value: 3, label: '重启中' },
   { value: 4, label: '成功' },
   { value: 5, label: '失败' },
+  { value: 6, label: '待推送' },
 ] as const;
 
 /** 终态 */
@@ -56,6 +57,7 @@ export interface OtaRecordItem {
   currentVersion?: string;
   targetVersion?: string;
   firmwareId?: string;
+  batchId?: string;
   status?: number;
   progress?: number;
   /** 推送时间 = 页面「升级时间」 */

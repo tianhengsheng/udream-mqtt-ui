@@ -291,13 +291,16 @@ export function PcDeviceListPage() {
   const [moreFilter, setMoreFilter] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
-  // 批量升级：勾选的设备（按行 key 记，翻页后保留），弹窗按勾选台数汇总
+  // 批量升级：勾选的设备（按行 key 记，翻页后保留）
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [selectedRows, setSelectedRows] = useState<DyeDeviceItem[]>([]);
   const [otaOpen, setOtaOpen] = useState(false);
-  // 同一时刻只允许一个活跃批次：状态条回报有活跃批次时「批量升级」置灰；推送完让状态条立即重拉
-  const [otaActive, setOtaActive] = useState(false);
   const [otaRefreshSeq, setOtaRefreshSeq] = useState(0);
+  const clearSelection = useCallback(() => {
+    setSelectedKeys([]);
+    setSelectedRows([]);
+  }, []);
+  const selectedCount = selectedRows.length;
   /** 远程控制目标设备（null = 弹窗关闭） */
   const [remoteRow, setRemoteRow] = useState<DyeDeviceItem | null>(null);
 
@@ -358,11 +361,13 @@ export function PcDeviceListPage() {
   }, [load]);
 
   const onQuery = () => {
+    clearSelection();
     setPageNum(1);
     setQuery(toQuery(form.getFieldsValue()));
   };
 
   const onReset = () => {
+    clearSelection();
     form.resetFields();
     form.setFieldsValue({ model: DEFAULT_FILTER.model });
     setPageNum(1);
@@ -459,7 +464,24 @@ export function PcDeviceListPage() {
         render: (_v, _r, i) => (pageNum - 1) * pageSize + i + 1,
       },
       { title: '设备名称', dataIndex: 'deviceName', width: 120, ellipsis: true, fixed: 'left' },
-      { title: 'MAC码', dataIndex: 'macCode', width: 140, fixed: 'left' },
+      {
+        title: 'MAC码',
+        dataIndex: 'macCode',
+        width: 170,
+        fixed: 'left',
+        render: (v: string, r) => (
+          <Space size={4}>
+            <span>{v || '-'}</span>
+            {r.otaLocked && (
+              <Tooltip title={`当前设备处于 OTA 锁定（${r.otaLockDesc || '升级中'}），暂不可勾选`}>
+                <Tag color="processing" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '16px' }}>
+                  {r.otaLockDesc || '升级中'}
+                </Tag>
+              </Tooltip>
+            )}
+          </Space>
+        ),
+      },
       // 版本号后端给 [{chip,version}]，前端拼「P4:x C5:y」（无芯片直接版本号）
       { title: '版本号', dataIndex: 'version', width: 170, ellipsis: true, render: (v: ChipVersion[]) => joinChipVersions(v) || '-' },
       {
@@ -636,17 +658,15 @@ export function PcDeviceListPage() {
           <Button data-testid="deviceList.export" loading={exporting} onClick={onExport}>
             导出
           </Button>
-          <Tooltip title={otaActive
-            ? '当前有进行中的批量升级，等完成或取消后再推'
-            : selectedRows.length ? `对勾选的 ${selectedRows.length} 台设备批量推送 OTA 升级` : '先在列表勾选设备'}>
+          <Tooltip title={selectedCount ? `对已选的 ${selectedCount} 台设备批量推送 OTA 升级` : '先在列表勾选设备'}>
             <Button
               data-testid="deviceList.batchOta"
               type="primary"
               icon={<CloudUploadOutlined />}
-              disabled={selectedRows.length === 0 || otaActive}
+              disabled={selectedCount === 0}
               onClick={() => setOtaOpen(true)}
             >
-              批量升级{selectedRows.length ? `（${selectedRows.length}）` : ''}
+              批量升级{selectedCount ? `（${selectedCount}）` : ''}
             </Button>
           </Tooltip>
           <Upload {...uploadProps}>
@@ -659,13 +679,36 @@ export function PcDeviceListPage() {
             模板下载
           </a>
         </Space>
-        {/* 当前批量升级批次状态条：独立一行，无活跃批次时组件自身返回 null 不占位 */}
-        <OtaBatchStatusBar refreshSeq={otaRefreshSeq} onActiveChange={setOtaActive} />
+        {selectedCount > 0 && (
+          <div
+            data-testid="deviceList.selectionBar"
+            style={{
+              marginTop: 8,
+              padding: '4px 10px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              fontSize: 12,
+              background: '#fafafa',
+              border: '1px solid #d9d9d9',
+              borderRadius: 6,
+            }}
+          >
+            <span>
+              已选 <strong>{selectedCount}</strong> 台（翻页保持）
+            </span>
+            <Button type="link" size="small" style={{ padding: 0, height: 'auto', fontSize: 12 }} data-testid="deviceList.clearSelection" onClick={clearSelection}>
+              清空选中
+            </Button>
+          </div>
+        )}
+        {/* 活跃批量升级任务条（多行平铺，支持失败重试与取消） */}
+        <OtaBatchStatusBar refreshSeq={otaRefreshSeq} onChanged={() => { void load(); }} />
       </Card>
 
       <Card size="small" styles={{ body: { padding: 0 } }}>
         <Table<DyeDeviceItem>
-          rowKey={(r) => r.id || r.macCode || Math.random().toString(36)}
+          rowKey={(r) => r.id || r.macCode || ''}
           size="small"
           loading={loading}
           columns={columns}
@@ -674,7 +717,11 @@ export function PcDeviceListPage() {
           rowSelection={{
             selectedRowKeys: selectedKeys,
             preserveSelectedRowKeys: true,
-            onChange: (keys, rowsSel) => { setSelectedKeys(keys); setSelectedRows(rowsSel); },
+            getCheckboxProps: (r) => ({ disabled: !!r.otaLocked }),
+            onChange: (keys, rowsSel) => {
+              setSelectedKeys(keys);
+              setSelectedRows(rowsSel);
+            },
             columnWidth: 40,
           }}
           // mark=true 整行标红（后端口径：同门店同型号 >=2 台）
@@ -698,6 +745,7 @@ export function PcDeviceListPage() {
       <OtaBatchPushModal
         open={otaOpen}
         devices={selectedRows}
+        onPushed={() => { clearSelection(); setOtaRefreshSeq((n) => n + 1); void load(); }}
         onClose={() => { setOtaOpen(false); setOtaRefreshSeq((n) => n + 1); }}
       />
 

@@ -19,10 +19,11 @@ const MODEL_FOUR = 4;
 interface Props {
   open: boolean;
   devices: DyeDeviceItem[];
+  onPushed?: () => void;
   onClose: () => void;
 }
 
-export function OtaBatchPushModal({ open, devices, onClose }: Props) {
+export function OtaBatchPushModal({ open, devices, onPushed, onClose }: Props) {
   const [firmwares, setFirmwares] = useState<FirmwareItem[]>([]);
   const [loadingFw, setLoadingFw] = useState(false);
   const [firmwareId, setFirmwareId] = useState<string | number | undefined>();
@@ -41,7 +42,7 @@ export function OtaBatchPushModal({ open, devices, onClose }: Props) {
       .finally(() => setLoadingFw(false));
   }, [open]);
 
-  // 汇总：型号不兼容（非四代机）优先剔除，其余按连接状态分在线/离线；只推在线且兼容的
+  // 汇总：型号不兼容（非四代机）优先剔除，其余按连接状态分在线/离线
   const groups = useMemo(() => {
     const incompatible = devices.filter((d) => d.model !== MODEL_FOUR);
     const compatible = devices.filter((d) => d.model === MODEL_FOUR);
@@ -50,7 +51,6 @@ export function OtaBatchPushModal({ open, devices, onClose }: Props) {
     return { incompatible, online, offline };
   }, [devices]);
 
-  // 兼容的全推：在线的后端立刻发，离线的建任务等补推
   const targets = [...groups.online, ...groups.offline].map((d) => d.macCode).filter((c): c is string => !!c);
   const selectedFw = firmwares.find((f) => String(f.id) === String(firmwareId));
 
@@ -66,7 +66,8 @@ export function OtaBatchPushModal({ open, devices, onClose }: Props) {
     try {
       const r = await batchPushOta(firmwareId, targets);
       setResult(r);
-      message.success(`已受理：立即推送 ${r.pushedCount} 台，离线待补推 ${r.pendingCount} 台，跳过 ${r.skippedCount} 台`);
+      onPushed?.();
+      message.success(`已受理：立即推送 ${r.pushedCount} 台，待推 ${r.pendingCount} 台，跳过 ${r.skippedCount} 台`);
     } catch {
       /* 全局拦截器已提示 */
     } finally {
@@ -147,7 +148,7 @@ export function OtaBatchPushModal({ open, devices, onClose }: Props) {
           <Alert
             type="warning"
             showIcon
-            message="警告：升级会导致设备自动重启，云端只在设备空闲时下发，运行中的设备等空闲后自动重推。同一时刻只允许一个批量升级任务，同设备同芯片已有进行中任务的会被跳过。"
+            message="警告：升级会导致设备自动重启，云端只在设备空闲时下发，离线/运行中的设备待空闲后自动补推；处于待推送或升级中的设备整机锁定，失败后自动释放可重试。"
           />
         </Space>
       ) : (

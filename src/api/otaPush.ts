@@ -72,6 +72,37 @@ export async function fetchCurrentBatch(): Promise<OtaBatchSummary | null> {
   return { ...r, batchId: String(r.batchId) };
 }
 
+export async function fetchActiveBatches(): Promise<OtaBatchSummary[]> {
+  const res = await http.get<Resp<OtaBatchSummary[]>>('/dye/apiUnified/ota/batch/activeList', {
+    transformResponse: [bigIntSafeParse],
+    _silent: true,
+  });
+  const list = res.data?.result;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((r) => r && r.batchId != null)
+    .map((r) => ({ ...r, batchId: String(r.batchId) }));
+}
+
+/** 重试指定批次的失败设备 */
+export async function retryFailedBatch(batchId: string): Promise<OtaBatchPushResult> {
+  const res = await http.post<Resp<OtaBatchPushResult>>(
+    '/dye/apiUnified/ota/batch/retryFailed',
+    null,
+    { params: { batchId }, transformResponse: [bigIntSafeParse] },
+  );
+  const r = res.data?.result;
+  return {
+    batchId: r?.batchId == null ? undefined : String(r.batchId),
+    pushedCount: r?.pushedCount ?? 0,
+    skippedCount: r?.skippedCount ?? 0,
+    pendingCount: r?.pendingCount ?? 0,
+    pushed: r?.pushed ?? [],
+    pending: r?.pending ?? [],
+    skipped: r?.skipped ?? [],
+  };
+}
+
 /** 取消批次：只取消待升级且未 ack 的设备，返回取消台数 */
 export async function cancelBatch(batchId: string): Promise<number> {
   const res = await http.post<Resp<number>>('/dye/apiUnified/ota/batch/cancel', null, { params: { batchId } });
